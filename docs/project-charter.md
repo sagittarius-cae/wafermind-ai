@@ -1,6 +1,6 @@
 # WaferMind AI — Project Charter
 
-*Version 0.2 · Approved · October 28, 2026 · All documentation and code in English*
+*Version 0.2 · Approved · October 28, 2026 (Section 8 amended November 10, 2026) · All documentation and code in English*
 
 ## 1. Purpose of this charter
 
@@ -168,7 +168,8 @@ wafermind-ai/
 ```
 
 - **Stack for v1:** Python, pandas, scikit-learn, matplotlib and seaborn, SHAP for explainability, pytest. Gradient boosting through scikit-learn or LightGBM. Dependencies are pinned in `pyproject.toml`.
-- **Not used in v1:** PyTorch, Databricks, dbt and Docker. PyTorch is introduced when the Vision module starts. dbt would be revisited if a later module needs several tables with tracked transformations, Databricks if data volume outgrows a laptop, and Docker only if the pinned Python environment cannot reproduce results across machines.
+- **Infrastructure (approved November 10, 2026):** Docker Compose is the infrastructure execution method for v1. The approved implementation covers JupyterLab, DuckDB, Airflow, PostgreSQL, Silo (S3-compatible object storage) and Nessie. This supersedes the earlier exclusion of Docker from v1. It authorizes the existing implementation only: no additional components and no expansion of scope. The machine learning objectives, dataset scope, evaluation methodology and acceptance criteria are unchanged.
+- **Not used in v1:** PyTorch, Databricks and dbt. PyTorch is introduced when the Vision module starts. dbt would be revisited if a later module needs several tables with tracked transformations, and Databricks if data volume outgrows a laptop.
 - **Notebooks and source code:** notebooks are for exploration and reporting. Stable reusable logic moves into `src/wafermind/` when it is shared across notebooks or needs automated tests; it does not have to be duplicated first. The chronological split, the preprocessing pipeline and the budget metrics are tested code from the start.
 - **Reproducibility record:** `docs/experiment-log.md` is committed to Git. It holds the dataset source and version, the licence verification and file checksums, the dependency versions and random seeds, and for each experiment its configuration, metrics and the Git commit of the code. The selected model's configuration is recorded the same way. There is no tracking server.
 - **Kept out of Git:** raw and processed data and trained model files (`data/`, `artifacts/`), unless a specific, documented reason justifies versioning one. The log's source and checksum let anyone re-create them.
@@ -192,4 +193,9 @@ Phases run in order and each starts only after the previous exit review. No cale
 3. **Selection rules:** the flagged count is rounded down (floor of 10% of holdout units); ties are broken by timestamp, then original row index.
 4. **Holdout size:** 80/20 chronological split, accepting about 20 holdout failures and a plausible inconclusive outcome.
 
-**Settled in v0.2:** Quality-only v1 scope; historical failure classification with no early-prediction claim until feature timing is established; a three-outcome acceptance assessment; no PyTorch, Databricks, dbt or Docker in v1.
+**Settled in v0.2:** Quality-only v1 scope; historical failure classification with no early-prediction claim until feature timing is established; a three-outcome acceptance assessment; no PyTorch, Databricks, dbt or Docker in v1 (the Docker exclusion was superseded on November 10, 2026; see Section 11).
+
+## 11. Change history
+
+- **October 28, 2026:** Charter v0.2 approved by the project owner, including the four decisions in Section 10.
+- **November 10, 2026:** Architecture decision approved by the project owner. Docker Compose is the infrastructure execution method for WaferMind AI v1. This decision supersedes the Charter v0.2 Section 8 exclusion of Docker from v1. The approval covers the existing implementation of JupyterLab, DuckDB, Airflow, PostgreSQL, Silo and Nessie. The original machine learning objectives, dataset scope, evaluation methodology and acceptance criteria remain unchanged. No additional infrastructure components or expansion of project scope are authorized by this decision.
