@@ -1,0 +1,368 @@
+
+version: "3.9"
+
+# =========================================================
+# AIRFLOW COMMON CONFIGURATION
+# =========================================================
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    target: airflow
+  image: wafermind-airflow:3.4.0
+  user: "${AIRFLOW_UID:-50000}:0"
+
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@airflow-postgres:5432/airflow"
+
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-api-server:8080/execution/"
+
+    AWS_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY}
+    AWS_ENDPOINT_URL: http://minio:9000
+    AWS_DEFAULT_REGION: us-east-1
+    MINIO_BUCKET: wafermind-lakehouse
+
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./src:/opt/airflow/project/src:ro
+    - airflow_logs:/opt/airflow/logs
+
+
+services:
+
+  # =======================================================
+  # JUPYTERLAB
+  # =======================================================
+  jupyterlab:
+    build:
+      context: .
+      target: lab
+    image: wafermind-lab:0.1.0
+    container_name: wafermind-jupyter
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    working_dir: /workspace
+
+    ports:
+      - "127.0.0.1:8888:8888"
+
+    environment:
+      HOME: /tmp
+      AWS_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY}
+      AWS_ENDPOINT_URL: http://minio:9000
+      AWS_DEFAULT_REGION: us-east-1
+      MINIO_BUCKET: wafermind-lakehouse
+      NESSIE_URI: http://nessie:19120/api/v2
+      ICEBERG_REST_URI: http://nessie:19120/iceberg
+
+    volumes:
+      - .:/workspace
+
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # DUCKDB UI
+  # =======================================================
+  duckdb-ui:
+    image: docker.io/duckdb/duckdb:1.5.0
+    container_name: wafermind-duckdb-ui
+    working_dir: /workspace
+    network_mode: host
+    entrypoint: ["duckdb"]
+    command:
+      - "-ui"
+      - "/workspace/data/wafermind.duckdb"
+    volumes:
+      - ./data:/workspace/data
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
+
+  # =======================================================
+  # AIRFLOW POSTGRESQL
+  # =======================================================
+  airflow-postgres:
+    image: docker.io/library/postgres:16
+    container_name: wafermind-airflow-postgres
+
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      POSTGRES_DB: airflow
+
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # AIRFLOW INITIALIZATION
+  # =======================================================
+  airflow-init:
+    <<: *airflow-common
+    container_name: wafermind-airflow-init
+
+    command: ["bash", "-c", "airflow db migrate"]
+
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+
+    restart: "no"
+
+
+  # =======================================================
+  # AIRFLOW API SERVER / WEB UI
+  # =======================================================
+  airflow-api-server:
+    <<: *airflow-common
+    container_name: wafermind-airflow-api
+
+    command: ["api-server"]
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # AIRFLOW SCHEDULER
+  # =======================================================
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: wafermind-airflow-scheduler
+
+    command: ["scheduler"]
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # AIRFLOW DAG PROCESSOR
+  # =======================================================
+  airflow-dag-processor:
+    <<: *airflow-common
+    container_name: wafermind-airflow-dag-processor
+
+    command: ["dag-processor"]
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # SILO OBJECT STORAGE
+  # =======================================================
+  minio:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-09T00-00-00Z
+    container_name: wafermind-minio
+
+    command: server /data --console-address ":9001"
+
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+
+    volumes:
+      - minio_data:/data
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # OBJECT STORAGE INITIALIZATION
+  # =======================================================
+  minio-init:
+    build:
+      context: .
+      target: minio-init
+    image: wafermind-minio-init:0.1.0
+    container_name: wafermind-minio-init
+
+    depends_on:
+      - minio
+
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY}
+      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY}
+
+    command: |
+      set -e
+
+      mc alias set local http://minio:9000 \
+        "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+
+      until mc ready local; do
+        sleep 2
+      done
+
+      mc mb --ignore-existing local/wafermind-lakehouse
+
+      cat > /tmp/wafermind-policy.json <<'POLICY'
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "s3:ListBucket",
+              "s3:GetBucketLocation",
+              "s3:ListBucketMultipartUploads"
+            ],
+            "Resource": [
+              "arn:aws:s3:::wafermind-lakehouse"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "s3:GetObject",
+              "s3:PutObject",
+              "s3:DeleteObject",
+              "s3:AbortMultipartUpload",
+              "s3:ListMultipartUploadParts"
+            ],
+            "Resource": [
+              "arn:aws:s3:::wafermind-lakehouse/*"
+            ]
+          }
+        ]
+      }
+      POLICY
+
+      mc admin policy info local wafermind-lakehouse-rw \
+        >/dev/null 2>&1 || \
+        mc admin policy create local wafermind-lakehouse-rw \
+        /tmp/wafermind-policy.json
+
+      mc admin user info local "$$MINIO_APP_ACCESS_KEY" \
+        >/dev/null 2>&1 || \
+        mc admin user add local \
+        "$$MINIO_APP_ACCESS_KEY" "$$MINIO_APP_SECRET_KEY"
+
+      mc admin policy attach local wafermind-lakehouse-rw \
+        --user "$$MINIO_APP_ACCESS_KEY"
+
+      echo "SILO bucket and application permissions configured."
+
+    restart: "no"
+
+
+  # =======================================================
+  # NESSIE POSTGRESQL
+  # =======================================================
+  nessie-postgres:
+    image: docker.io/library/postgres:16
+    container_name: wafermind-nessie-postgres
+
+    environment:
+      POSTGRES_USER: nessie
+      POSTGRES_PASSWORD: ${NESSIE_DB_PASSWORD}
+      POSTGRES_DB: nessie
+
+    volumes:
+      - nessie_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nessie -d nessie"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
+
+  # =======================================================
+  # NESSIE ICEBERG REST CATALOG
+  # =======================================================
+  nessie:
+    image: ghcr.io/projectnessie/nessie:0.110.0
+    container_name: wafermind-nessie
+
+    ports:
+      - "127.0.0.1:19120:19120"
+
+    environment:
+      NESSIE_VERSION_STORE_TYPE: JDBC2
+      NESSIE_VERSION_STORE_PERSIST_JDBC_DATASOURCE: postgresql
+
+      QUARKUS_DATASOURCE_POSTGRESQL_JDBC_URL: jdbc:postgresql://nessie-postgres:5432/nessie
+      QUARKUS_DATASOURCE_POSTGRESQL_USERNAME: nessie
+      QUARKUS_DATASOURCE_POSTGRESQL_PASSWORD: ${NESSIE_DB_PASSWORD}
+
+      NESSIE_CATALOG_DEFAULT_WAREHOUSE: warehouse
+      NESSIE_CATALOG_WAREHOUSES_WAREHOUSE_LOCATION: s3://wafermind-lakehouse/warehouse
+
+      NESSIE_CATALOG_SERVICE_S3_DEFAULT_OPTIONS_ENDPOINT: http://minio:9000
+      NESSIE_CATALOG_SERVICE_S3_DEFAULT_OPTIONS_REGION: us-east-1
+      NESSIE_CATALOG_SERVICE_S3_DEFAULT_OPTIONS_PATH_STYLE_ACCESS: "true"
+      NESSIE_CATALOG_SERVICE_S3_DEFAULT_OPTIONS_AUTH_TYPE: STATIC
+      NESSIE_CATALOG_SERVICE_S3_DEFAULT_OPTIONS_ACCESS_KEY: urn:nessie-secret:quarkus:minio.s3
+
+      MINIO_S3_NAME: ${MINIO_APP_ACCESS_KEY}
+      MINIO_S3_SECRET: ${MINIO_APP_SECRET_KEY}
+
+    depends_on:
+      nessie-postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+# =========================================================
+# NAMED PERSISTENT VOLUMES
+# =========================================================
+volumes:
+  minio_data:
+    name: wafermind_minio_data
+
+  airflow_postgres_data:
+    name: wafermind_airflow_postgres_data
+
+  airflow_logs:
+    name: wafermind_airflow_logs
+
+  nessie_postgres_data:
+    name: wafermind_nessie_postgres_data

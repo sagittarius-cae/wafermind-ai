@@ -1,0 +1,35 @@
+[project]
+name = "wafermind"
+version = "0.1.0"
+description = "WaferMind AI - Semiconductor Manufacturing Intelligence"
+requires-python = ">=3.12,<3.16"
+
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2.2",
+    "polars",
+    "pyarrow==26.0.1",
+    "scikit-learn",
+    "matplotlib",
+    "seaborn",
+    "shap",
+    "duckdb",
+    "boto3",
+    "s3fs",
+    "pyiceberg[pyarrow,s3fs]",
+]
+
+[project.optional-dependencies]
+notebook = [
+    "jupyterlab",
+]
+
+dev = [
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
