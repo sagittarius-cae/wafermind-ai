@@ -7,10 +7,20 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Datasets and generated artifacts stay out of Git (placeholders are kept)
-data/raw/*
-data/processed/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-artifacts/
+# Ignore all contents inside data directories
+/data/wafermind-data/**
+/data/wafermind-images/**
+/data/wafermind-artifacts/**
+
+# Keep directory structure
+!/data/wafermind-data/**/
+!/data/wafermind-images/**/
+!/data/wafermind-artifacts/**/
+
+# Keep .gitkeep files
+!/data/wafermind-data/**/.gitkeep
+!/data/wafermind-images/**/.gitkeep
+!/data/wafermind-artifacts/**/.gitkeep
+
+
 .env
