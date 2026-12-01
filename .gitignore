@@ -7,20 +7,27 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Ignore all contents inside data directories
-/data/wafermind-data/**
-/data/wafermind-images/**
-/data/wafermind-artifacts/**
-
-# Keep directory structure
+# WaferMind AI - Data
+/data/wafermind-data/*
 !/data/wafermind-data/**/
+
+/data/wafermind-images/*
 !/data/wafermind-images/**/
+
+/data/wafermind-artifacts/*
 !/data/wafermind-artifacts/**/
 
-# Keep .gitkeep files
+# Ignore all files except .gitkeep
+/data/wafermind-data/**/*
 !/data/wafermind-data/**/.gitkeep
+
+/data/wafermind-images/**/*
 !/data/wafermind-images/**/.gitkeep
+
+/data/wafermind-artifacts/**/*
 !/data/wafermind-artifacts/**/.gitkeep
 
-
+# Environment variables
 .env
+.env.*
+!.env.example
